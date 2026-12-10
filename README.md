@@ -93,8 +93,9 @@ VisualMaimai-iOS/
 
 ---
 
-## 致谢与声明
+## 开源协议、致谢与声明
 
+- **开源协议**：本仓库中的原创 iOS 适配源码（`native/`）与构建校验脚本（`scripts/`）采用 **[GNU General Public License v3.0 (GPL-3.0)](LICENSE)** 协议开源；Release 中的 IPA 涉及原软件资产与二进制，不包含在 GPL-3.0 授权范围内。
 - **致谢原作者**：感谢 [@CH3COOOHH](https://github.com/CH3COOOHH) 创作并维护优秀的 maimai 可视化制谱工具 [Visual Maimai](https://github.com/CH3COOOHH/Visual-Maimai-Release)。本项目为社区非官方 iOS 适配版本，原软件的核心设计、资源与版权均归原作者所有。如原作者认为本仓库存在任何不妥或需要下架，请通过 Issue 联系，我将第一时间配合处理。
 - 本仓库仅包含 iOS 移植适配所需的原生桥接代码、构建校验脚本、说明文档以及通过 GitHub Release 发布的未签名 IPA 安装包。
 - 不保证在所有 iOS 版本或第三方容器（如 LiveContainer / SideStore）下的全部功能表现一致，使用前请做好个人谱面数据备份。
