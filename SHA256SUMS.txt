@@ -1,1 +1,2 @@
+63a859e404ca8a024bb2e99ea1c2e558b05c14c679c9283861c501b5d1a4fa5e  VisualMaimai-iOS-luo-v10-20261230.5-unsigned.ipa
 a6ed71c8b555a4d6f79020c5a5eeff968882ea519ff4145839da348a15132cde  VisualMaimai-iOS-luo-v4-unsigned.ipa

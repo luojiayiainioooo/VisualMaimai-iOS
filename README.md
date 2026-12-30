@@ -13,10 +13,10 @@ Visual Maimai 的**非官方 iOS 移植适配版**（`ios 版本 适配 by luo`�
 | :--- | :--- |
 | 显示名称 | `Visual Maimai` |
 | Bundle Identifier | `com.luo.visualmaimai` |
-| 版本号 / 构建号 | `1.0.1` (`20261129.4`) |
-| 最低系统要求 | iOS 15.0+（ARM64） |
+| 版本号 / 构建号 | `1.0.1` (`20261230.5` / `luo-v10`) |
+| 最低系统要求 | iOS 15.0+（ARM64，已适配 iPad 大屏与窗口模式） |
 | 签名状态 | 未签名（`CODE_SIGNING_ALLOWED=NO`，需自签或通过容器运行） |
-| 适配署名 | `ios 版本 适配 by luo` |
+| 适配署名 | `ios 适配 by luo · 资助: 宿-ほしくぼ` |
 | 文件共享 | 已开启 `UIFileSharingEnabled` 与 `LSSupportsOpeningDocumentsInPlace` |
 
 ---
@@ -55,19 +55,19 @@ Visual Maimai 的**非官方 iOS 移植适配版**（`ios 版本 适配 by luo`�
 
 ## 完整性校验
 
-下载 Release 中的 `VisualMaimai-iOS-luo-v4-unsigned.ipa` 后，可通过以下 SHA-256 校验文件完整性：
+下载 Release 中的 `VisualMaimai-iOS-luo-v10-20261230.5-unsigned.ipa` 后，可通过以下 SHA-256 校验文件完整性：
 
 ```text
-a6ed71c8b555a4d6f79020c5a5eeff968882ea519ff4145839da348a15132cde  VisualMaimai-iOS-luo-v4-unsigned.ipa
+63a859e404ca8a024bb2e99ea1c2e558b05c14c679c9283861c501b5d1a4fa5e  VisualMaimai-iOS-luo-v10-20261230.5-unsigned.ipa
 ```
 
 - **Windows (PowerShell)**:
   ```powershell
-  Get-FileHash -Algorithm SHA256 -LiteralPath .\VisualMaimai-iOS-luo-v4-unsigned.ipa
+  Get-FileHash -Algorithm SHA256 -LiteralPath .\VisualMaimai-iOS-luo-v10-20261230.5-unsigned.ipa
   ```
 - **macOS / Linux**:
   ```bash
-  shasum -a 256 VisualMaimai-iOS-luo-v4-unsigned.ipa
+  shasum -a 256 VisualMaimai-iOS-luo-v10-20261230.5-unsigned.ipa
   ```
 
 ---

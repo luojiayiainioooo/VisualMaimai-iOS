@@ -71,6 +71,12 @@ static UIViewController *VMVisibleViewController(void)
     return nil;
 }
 
+static void VMReportProgress(NSString *receiver, NSString *message)
+{
+    if (receiver.length == 0) return;
+    UnitySendMessage(receiver.UTF8String, "ReceiveProgress", (message ?: @"").UTF8String);
+}
+
 static void VMReportPaths(NSString *receiver, NSArray<NSString *> *paths, NSString *error)
 {
     if (receiver.length == 0) return;
@@ -96,19 +102,69 @@ static void VMShowError(NSString *message)
 @interface VMDocumentReceiver : NSObject<UIDocumentPickerDelegate, UIAdaptivePresentationControllerDelegate>
 @property(nonatomic, copy) NSString *receiver;
 @property(nonatomic) BOOL exporting;
+@property(nonatomic) BOOL folderMode;
 @property(nonatomic) BOOL completed;
 @property(nonatomic) BOOL selected;
 @end
 
 static VMDocumentReceiver *activeReceiver;
 
+static BOOL VMIsAllowedChartExtension(NSString *ext)
+{
+    static NSSet<NSString *> *allowed = nil;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        allowed = [NSSet setWithArray:@[
+            @"mp3", @"ogg", @"wav",
+            @"txt", @"json",
+            @"png", @"jpg", @"jpeg",
+            @"mp4", @"mov", @"m4v"
+        ]];
+    });
+    return ext.length > 0 && [allowed containsObject:ext.lowercaseString];
+}
+
+static NSURL *VMResolveChartFolder(NSURL *rootUrl, NSFileManager *fileManager)
+{
+    NSURL *current = rootUrl;
+    NSArray<NSURLResourceKey> *keys = @[NSURLIsDirectoryKey, NSURLIsSymbolicLinkKey, NSURLIsHiddenKey];
+    for (int depth = 0; depth < 2; depth++) {
+        NSArray<NSURL *> *items = [fileManager contentsOfDirectoryAtURL:current
+            includingPropertiesForKeys:keys
+            options:NSDirectoryEnumerationSkipsHiddenFiles
+            error:NULL];
+        if (items.count == 0) break;
+        BOOL hasChartFile = NO;
+        NSMutableArray<NSURL *> *subDirs = [NSMutableArray array];
+        for (NSURL *item in items) {
+            NSNumber *isSymlink = nil;
+            [item getResourceValue:&isSymlink forKey:NSURLIsSymbolicLinkKey error:NULL];
+            if (isSymlink.boolValue) continue;
+            NSNumber *isDir = nil;
+            [item getResourceValue:&isDir forKey:NSURLIsDirectoryKey error:NULL];
+            if (isDir.boolValue) {
+                [subDirs addObject:item];
+            } else if (VMIsAllowedChartExtension(item.pathExtension)) {
+                hasChartFile = YES;
+            }
+        }
+        if (hasChartFile || subDirs.count != 1) break;
+        current = subDirs.firstObject;
+    }
+    return current;
+}
+
 @implementation VMDocumentReceiver
 - (void)finishWithPaths:(NSArray<NSString *> *)paths error:(NSString *)error
 {
     if (self.completed) return;
     self.completed = YES;
-    if (!self.exporting) VMReportPaths(self.receiver, paths, error);
-    if (error.length > 0) VMShowError(error);
+    if (!self.exporting) {
+        VMReportProgress(self.receiver, @"");
+        VMReportPaths(self.receiver, paths, error);
+    } else if (error.length > 0) {
+        VMShowError(error);
+    }
     // activeReceiver 是 delegate 的强引用，处理完成后再释放。
     if (activeReceiver == self) activeReceiver = nil;
 }
@@ -128,33 +184,91 @@ static VMDocumentReceiver *activeReceiver;
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls
 {
     self.selected = YES;
-    VMTrace([NSString stringWithFormat:@"Document picker selected %lu URL(s); export=%d.",
-        (unsigned long)urls.count, self.exporting]);
+    VMTrace([NSString stringWithFormat:@"Document picker selected %lu URL(s); export=%d; folder=%d.",
+        (unsigned long)urls.count, self.exporting, self.folderMode]);
     if (self.exporting) {
         [self finishWithPaths:@[] error:nil];
         return;
     }
-    // 大文件在后台复制，避免阻塞 Unity 的主线程。
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+    BOOL isFolderMode = self.folderMode;
+    VMReportProgress(self.receiver, @"正在导入文件（含大文件/PV 请稍候）…");
+    // 使用高优先级后台队列，并直接写入 Documents/Charts/.incoming 避免 C# 侧二次拷贝大文件。
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NSMutableArray<NSString *> *paths = [NSMutableArray array];
         NSMutableArray<NSString *> *errors = [NSMutableArray array];
         NSFileManager *fileManager = [NSFileManager defaultManager];
+        NSURL *documentsUrl = [[fileManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask] firstObject];
+        NSString *incomingRoot = documentsUrl != nil
+            ? [[documentsUrl.path stringByAppendingPathComponent:@"Charts"] stringByAppendingPathComponent:@".incoming"]
+            : [NSTemporaryDirectory() stringByAppendingPathComponent:@"VisualMaimaiImports"];
+        NSString *batchDir = [incomingRoot stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
+
         for (NSURL *url in urls) {
             if (!url.isFileURL || url.path == nil) continue;
             BOOL accessed = [url startAccessingSecurityScopedResource];
-            NSString *directory = [[NSTemporaryDirectory() stringByAppendingPathComponent:@"VisualMaimaiImports"]
-                stringByAppendingPathComponent:NSUUID.UUID.UUIDString];
-            NSError *error = nil;
-            if ([fileManager createDirectoryAtPath:directory withIntermediateDirectories:YES attributes:nil error:&error]) {
-                NSString *name = url.lastPathComponent.length > 0 ? url.lastPathComponent : @"imported-file";
-                NSURL *destination = [NSURL fileURLWithPath:[directory stringByAppendingPathComponent:name]];
-                if ([fileManager copyItemAtURL:url toURL:destination error:&error]) {
-                    [paths addObject:destination.path];
-                    VMTrace([NSString stringWithFormat:@"Copied selected file: %@", name]);
+            @try {
+                __block NSError *error = nil;
+                if (isFolderMode) {
+                    NSFileCoordinator *coordinator = [[NSFileCoordinator alloc] initWithFilePresenter:nil];
+                    NSError *coordError = nil;
+                    [coordinator coordinateReadingItemAtURL:url options:0 error:&coordError byAccessor:^(NSURL *newURL) {
+                        NSURL *sourceFolder = VMResolveChartFolder(newURL, fileManager);
+                        NSString *folderName = sourceFolder.lastPathComponent.length > 0 ? sourceFolder.lastPathComponent : @"chart-folder";
+                        NSString *destFolder = [batchDir stringByAppendingPathComponent:folderName];
+                        if ([fileManager createDirectoryAtPath:destFolder withIntermediateDirectories:YES attributes:nil error:&error]) {
+                            NSArray<NSURLResourceKey> *keys = @[NSURLIsDirectoryKey, NSURLIsSymbolicLinkKey];
+                            NSArray<NSURL *> *items = [fileManager contentsOfDirectoryAtURL:sourceFolder
+                                includingPropertiesForKeys:keys
+                                options:NSDirectoryEnumerationSkipsHiddenFiles
+                                error:&error];
+                            NSUInteger copiedCount = 0;
+                            for (NSURL *item in items) {
+                                NSNumber *isSymlink = nil;
+                                NSNumber *isDir = nil;
+                                [item getResourceValue:&isSymlink forKey:NSURLIsSymbolicLinkKey error:NULL];
+                                [item getResourceValue:&isDir forKey:NSURLIsDirectoryKey error:NULL];
+                                if (isSymlink.boolValue || isDir.boolValue) continue;
+                                if (!VMIsAllowedChartExtension(item.pathExtension)) continue;
+                                NSString *fileName = item.lastPathComponent;
+                                if (fileName.length == 0) continue;
+                                NSURL *destFile = [NSURL fileURLWithPath:[destFolder stringByAppendingPathComponent:fileName]];
+                                NSError *copyErr = nil;
+                                if ([fileManager copyItemAtURL:item toURL:destFile error:&copyErr]) {
+                                    copiedCount++;
+                                } else if (copyErr != nil) {
+                                    VMTrace([NSString stringWithFormat:@"Copy failed for %@: %@", fileName, copyErr.localizedDescription]);
+                                    if (error == nil) error = copyErr;
+                                }
+                            }
+                            if (copiedCount > 0) {
+                                [paths addObject:destFolder];
+                                VMTrace([NSString stringWithFormat:@"Copied folder %@ (%lu files).", folderName, (unsigned long)copiedCount]);
+                            } else if (error == nil) {
+                                [errors addObject:@"所选文件夹中未找到可识别的谱面/音频/背景/PV 文件。"];
+                            }
+                        }
+                    }];
+                    if (coordError != nil && paths.count == 0) {
+                        [errors addObject:coordError.localizedDescription];
+                    }
+                } else {
+                    if ([fileManager createDirectoryAtPath:batchDir withIntermediateDirectories:YES attributes:nil error:&error]) {
+                        NSString *name = url.lastPathComponent.length > 0 ? url.lastPathComponent : @"imported-file";
+                        NSString *destPath = [batchDir stringByAppendingPathComponent:name];
+                        if ([fileManager fileExistsAtPath:destPath]) {
+                            [fileManager removeItemAtPath:destPath error:NULL];
+                        }
+                        NSURL *destination = [NSURL fileURLWithPath:destPath];
+                        if ([fileManager copyItemAtURL:url toURL:destination error:&error]) {
+                            [paths addObject:destination.path];
+                            VMTrace([NSString stringWithFormat:@"Copied selected file: %@", name]);
+                        }
+                    }
                 }
+                if (error != nil && paths.count == 0) [errors addObject:error.localizedDescription];
+            } @finally {
+                if (accessed) [url stopAccessingSecurityScopedResource];
             }
-            if (error != nil) [errors addObject:error.localizedDescription];
-            if (accessed) [url stopAccessingSecurityScopedResource];
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             [self finishWithPaths:paths error:errors.count > 0 ? [errors componentsJoinedByString:@"\n"] : nil];
@@ -176,23 +290,30 @@ extern "C" void VMOpenDocuments(const char *receiver, const char *extensions, in
             return;
         }
         @try {
-            NSMutableArray<UTType *> *types = [NSMutableArray array];
-            for (NSString *extension in [fileExtensions componentsSeparatedByString:@","]) {
-                if ([extension isEqualToString:@"*"]) { [types removeAllObjects]; break; }
-                UTType *type = [UTType typeWithFilenameExtension:extension];
-                if (type == nil && [extension isEqualToString:@"ogg"])
-                    type = [UTType importedTypeWithIdentifier:@"org.xiph.ogg" conformingToType:UTTypeAudio];
-                if (type != nil && ![types containsObject:type]) [types addObject:type];
+            BOOL isFolderMode = [[fileExtensions lowercaseString] isEqualToString:@"folder"];
+            UIDocumentPickerViewController *picker = nil;
+            if (isFolderMode) {
+                // iOS 规范要求 UTTypeFolder 不能使用 asCopy:YES
+                picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:@[UTTypeFolder]];
+            } else {
+                NSMutableArray<UTType *> *types = [NSMutableArray array];
+                for (NSString *extension in [fileExtensions componentsSeparatedByString:@","]) {
+                    if ([extension isEqualToString:@"*"]) { [types removeAllObjects]; break; }
+                    UTType *type = [UTType typeWithFilenameExtension:extension];
+                    if (type == nil && [extension isEqualToString:@"ogg"])
+                        type = [UTType importedTypeWithIdentifier:@"org.xiph.ogg" conformingToType:UTTypeAudio];
+                    if (type != nil && ![types containsObject:type]) [types addObject:type];
+                }
+                if (types.count == 0) [types addObject:UTTypeItem];
+                picker = [[UIDocumentPickerViewController alloc] initForOpeningContentTypes:types asCopy:YES];
             }
-            if (types.count == 0) [types addObject:UTTypeItem];
-            UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
-                initForOpeningContentTypes:types asCopy:YES];
             VMDocumentReceiver *delegate = [VMDocumentReceiver new];
             delegate.receiver = objectName;
+            delegate.folderMode = isFolderMode;
             activeReceiver = delegate;
             picker.delegate = delegate;
             picker.presentationController.delegate = delegate;
-            picker.allowsMultipleSelection = multiple != 0;
+            picker.allowsMultipleSelection = (!isFolderMode && multiple != 0);
             VMTrace([NSString stringWithFormat:@"Presenting document picker from %@.", NSStringFromClass(controller.class)]);
             [controller presentViewController:picker animated:YES completion:^{
                 VMTrace(@"Document picker presentation completed.");

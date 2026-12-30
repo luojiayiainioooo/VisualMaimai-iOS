@@ -1,5 +1,20 @@
 # 更新日志 (Changelog)
 
+## v1.0.1-luo-v10 (Build `20261230.5`) - 2026-12-30
+
+### 新增与适配
+- **最左侧独立触控栏**：自动为编辑区左侧预留 `72px` 不压轨道，提供 `▲ 上滚` / `▼ 下滚`（支持高速连发）、`▶ 播放 / ❚❚ 暂停` 与三合一 `右键`（放置 Hold/Slide/TouchHold 时一键取消、短按锁定右键模式、左手按住临时右键修饰键）。
+- **三合一谱面导入（LiveContainer 兼容）**：点击「打开谱面」支持在谱面目录内多选全选文件、直接选 `.zip` 压缩包或单选 `.mp3`/`.ogg`，自动识别并整套加载音频、`bg` 背景、`pv.mp4`、`maidata.txt`/`chart.json`；高优先级单次拷贝 + 同卷 Move 避免大文件 PV 二次复制卡顿，并增加导入状态横幅提示。
+- **平板与窗口模式适配**：统一启用 `ScaleWithScreenSize` 与 `Screen.safeArea` 避让，大屏顶部保底避让 iPadOS 状态栏与窗口三色交通灯，移除非 Windows 桌面窗口按钮与 `user32.dll`/`winmm.dll` 调用。
+- **署名与图标**：右下角新增不挡触控的小字署名（`ios 适配 by luo · 资助: 宿-ほしくぼ`），替换为原版高清全套 AppIcon。
+
+### 核心渲染与交互修复
+- 重写失效的 `breakshine.shader`（修复绝赞不显示）与 `Custom_SprFill.shader`（修复 Touch Hold 扇形进度圈）。
+- 替换失效的 `SoftMask` 为 Unity 原生 Stencil `Mask`，恢复预览框原版圆形背景遮罩。
+- 修复触屏单点放置 Touch/Tap 被吞、底部快进/快退按钮无响应、右键删 Note 被拖拽框选拦截等问题，并支持触屏长按 0.55 秒删 Note。
+
+---
+
 ## v1.0.1-luo-v4 (Build `20261129.4`) - 2026-11-29
 
 ### 新增与变更
