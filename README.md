@@ -41,7 +41,7 @@ Visual Maimai 的**非官方 iOS 移植适配版**（`ios 版本 适配 by luo`�
 
 - **TrollStore（巨魔）**：直接导入 IPA 即可永久安装使用。
 - **SideStore / AltStore / Sideloadly / 爱思助手等自签工具**：导入 IPA 并使用个人 Apple ID 或开发者证书签名安装。
-- **LiveContainer**：直接导入未签名 IPA 到容器中运行。
+- **LiveContainer**：直接导入未签名 IPA 到容器中运行。**注意：请勿在 LiveContainer 中开启多任务模式（Multitask Mode）启动 Visual Maimai**，否则可能出现异常。
 
 ### 推荐首次验证步骤
 
